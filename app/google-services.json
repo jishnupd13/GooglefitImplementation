@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "931243625393",
+    "project_id": "qfitness-2b176",
+    "storage_bucket": "qfitness-2b176.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:931243625393:android:57efc294eb6c6c0ce70b90",
+        "android_client_info": {
+          "package_name": "com.applab.fitness"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDvseT5qJhAsKlAPgndyWKa5ciJSRNfsSw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
