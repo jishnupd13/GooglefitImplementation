@@ -13,6 +13,9 @@ import com.google.android.gms.fitness.FitnessOptions
 import com.google.android.gms.fitness.data.DataType
 import com.google.android.gms.fitness.data.Field
 import com.google.android.gms.fitness.request.DataReadRequest
+import com.google.android.gms.fitness.request.OnDataPointListener
+import com.google.android.gms.fitness.request.SensorRequest
+import com.google.android.gms.fitness.data.DataPoint
 import kotlinx.coroutines.tasks.await
 import java.util.*
 import java.util.concurrent.TimeUnit
@@ -26,6 +29,9 @@ class FitnessRepositoryImpl(private val context: Context) : FitnessRepository {
     companion object {
         private const val TAG = "FitnessRepositoryImpl"
     }
+
+    private var stepListener: OnDataPointListener? = null
+    private var isRealTimeTrackingActive = false
 
     private val fitnessOptions = FitnessOptions.builder()
         .addDataType(DataType.TYPE_STEP_COUNT_DELTA, FitnessOptions.ACCESS_READ)
@@ -195,4 +201,96 @@ class FitnessRepositoryImpl(private val context: Context) : FitnessRepository {
      * Get fitness options for permission requests
      */
     fun getFitnessOptions() = fitnessOptions
+
+    /**
+     * Start real-time step tracking
+     */
+    suspend fun startRealTimeStepTracking(onStepUpdate: (Int) -> Unit): Boolean {
+        return try {
+            Log.d(TAG, "Starting real-time step tracking")
+            
+            val account = GoogleSignIn.getAccountForExtension(context, fitnessOptions)
+            if (account == null || !GoogleSignIn.hasPermissions(account, fitnessOptions)) {
+                Log.e(TAG, "No account or permissions for real-time tracking")
+                return false
+            }
+
+            // Stop any existing listener
+            stopRealTimeStepTracking()
+
+            // Create step listener (using your improved approach)
+            stepListener = OnDataPointListener { dataPoint ->
+                Log.d(TAG, "Real-time step data received")
+                for (field in dataPoint.dataType.fields) {
+                    val steps = dataPoint.getValue(field).asInt()
+                    Log.d(TAG, "Steps detected: $steps")
+                    onStepUpdate(steps)
+                }
+            }
+
+            // Create sensor request for step counting with optimized sampling rate
+            val sensorRequest = SensorRequest.Builder()
+                .setDataType(DataType.TYPE_STEP_COUNT_DELTA)
+                .setSamplingRate(5, TimeUnit.SECONDS) // Reduced frequency for better performance
+                .build()
+
+            // Register the listener with better error handling
+            Fitness.getSensorsClient(context, account)
+                .add(sensorRequest, stepListener!!)
+                .addOnSuccessListener {
+                    isRealTimeTrackingActive = true
+                    Log.d(TAG, "Sensor listener registered successfully")
+                }
+                .addOnFailureListener { exception ->
+                    Log.e(TAG, "Failed to register sensor listener", exception)
+                    stepListener = null
+                    isRealTimeTrackingActive = false
+                }
+                .await()
+            
+            isRealTimeTrackingActive
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to start real-time step tracking", e)
+            false
+        }
+    }
+
+    /**
+     * Stop real-time step tracking
+     */
+    suspend fun stopRealTimeStepTracking() {
+        try {
+            if (stepListener != null && isRealTimeTrackingActive) {
+                Log.d(TAG, "Stopping real-time step tracking")
+                
+                val account = GoogleSignIn.getAccountForExtension(context, fitnessOptions)
+                if (account != null) {
+                    Fitness.getSensorsClient(context, account)
+                        .remove(stepListener!!)
+                        .addOnSuccessListener {
+                            Log.d(TAG, "Sensor listener removed successfully")
+                        }
+                        .addOnFailureListener { exception ->
+                            Log.e(TAG, "Failed to remove sensor listener", exception)
+                        }
+                        .await()
+                }
+                
+                stepListener = null
+                isRealTimeTrackingActive = false
+                Log.d(TAG, "Real-time step tracking stopped")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error stopping real-time step tracking", e)
+            // Ensure cleanup even if removal fails
+            stepListener = null
+            isRealTimeTrackingActive = false
+        }
+    }
+
+    /**
+     * Check if real-time tracking is active
+     */
+    fun isRealTimeTrackingActive() = isRealTimeTrackingActive
 }

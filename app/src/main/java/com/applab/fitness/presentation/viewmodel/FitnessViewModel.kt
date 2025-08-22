@@ -31,7 +31,10 @@ class FitnessViewModel(
     val uiState: StateFlow<FitnessDataState> = _uiState.asStateFlow()
 
     private var liveUpdateJob: Job? = null
-    private val updateIntervalMs = 30000L // Update every 30 seconds
+    private val updateIntervalMs = 300000L // Update every 5 minutes (reduced frequency)
+    private var baselineStepCount = 0 // Steps from initial data load
+    private var realtimeDeltaSteps = 0 // Additional steps from real-time tracking
+    private var lastUIUpdateTime = 0L // For debouncing UI updates
 
     init {
         Log.d(TAG, "FitnessViewModel initialized")
@@ -59,7 +62,7 @@ class FitnessViewModel(
             }
 
             loadFitnessData()
-            startLiveUpdates()
+            // Note: Real-time tracking starts after data loads, no need for frequent background updates
         }
     }
 
@@ -74,7 +77,15 @@ class FitnessViewModel(
             when (val result = getTodayFitnessUseCase()) {
                 is Result.Success -> {
                     Log.d(TAG, "Fitness data loaded successfully: ${result.data}")
+                    baselineStepCount = result.data.steps
+                    realtimeDeltaSteps = 0 // Reset delta steps on fresh data load
                     _uiState.value = FitnessDataState.Success(result.data)
+                    
+                    // Start real-time step tracking
+                    startRealTimeStepTracking()
+                    
+                    // Start occasional background sync for calories/distance (every 5 minutes)
+                    startLiveUpdates()
                 }
                 is Result.Error -> {
                     val errorMessage = result.exception.message ?: "Unknown error occurred"
@@ -156,11 +167,23 @@ class FitnessViewModel(
         viewModelScope.launch {
             when (val result = getTodayFitnessUseCase()) {
                 is Result.Success -> {
-                    Log.d(TAG, "Live update: New fitness data - Steps: ${result.data.steps}, Calories: ${result.data.caloriesBurned}")
-                    _uiState.value = FitnessDataState.Success(result.data)
+                    // Update baseline but preserve real-time delta steps
+                    val newBaseline = result.data.steps
+                    val totalSteps = newBaseline + realtimeDeltaSteps
+                    
+                    Log.d(TAG, "Silent update: New baseline: $newBaseline, " +
+                            "Delta: $realtimeDeltaSteps, Total: $totalSteps, Calories: ${result.data.caloriesBurned}")
+                    
+                    baselineStepCount = newBaseline
+                    
+                    val updatedData = result.data.copy(
+                        steps = totalSteps,
+                        timestamp = System.currentTimeMillis()
+                    )
+                    _uiState.value = FitnessDataState.Success(updatedData)
                 }
                 is Result.Error -> {
-                    Log.d(TAG, "Live update failed: ${result.exception.message}")
+                    Log.d(TAG, "Silent update failed: ${result.exception.message}")
                     // Don't change state on silent update failure, keep showing last good data
                 }
                 is Result.Loading -> {
@@ -171,11 +194,72 @@ class FitnessViewModel(
     }
 
     /**
+     * Start real-time step tracking
+     */
+    private fun startRealTimeStepTracking() {
+        viewModelScope.launch {
+            val repositoryImpl = repository as? com.applab.fitness.data.repository.FitnessRepositoryImpl
+            repositoryImpl?.let { repo ->
+                val success = repo.startRealTimeStepTracking { newSteps ->
+                    // Add delta steps to our running count
+                    realtimeDeltaSteps += newSteps
+                    val totalSteps = baselineStepCount + realtimeDeltaSteps
+                    
+                    Log.d(TAG, "Real-time step update: +$newSteps delta, " +
+                            "Baseline: $baselineStepCount, Delta: $realtimeDeltaSteps, Total: $totalSteps")
+                    
+                    // Debounce UI updates to prevent excessive recomposition
+                    val currentTime = System.currentTimeMillis()
+                    if (currentTime - lastUIUpdateTime > 2000) { // Update UI max every 2 seconds
+                        lastUIUpdateTime = currentTime
+                        
+                        val currentState = _uiState.value
+                        if (currentState is FitnessDataState.Success) {
+                            val updatedData = currentState.data.copy(
+                                steps = totalSteps,
+                                timestamp = currentTime
+                            )
+                            _uiState.value = FitnessDataState.Success(updatedData)
+                        }
+                    }
+                }
+                
+                if (success) {
+                    Log.d(TAG, "Real-time step tracking started successfully")
+                } else {
+                    Log.e(TAG, "Failed to start real-time step tracking")
+                }
+            }
+        }
+    }
+
+    /**
+     * Stop real-time step tracking
+     */
+    private fun stopRealTimeStepTracking() {
+        viewModelScope.launch {
+            val repositoryImpl = repository as? com.applab.fitness.data.repository.FitnessRepositoryImpl
+            repositoryImpl?.stopRealTimeStepTracking()
+            Log.d(TAG, "Real-time step tracking stopped")
+        }
+    }
+
+    /**
+     * Reset real-time step tracking (useful when permissions change)
+     */
+    fun resetRealTimeTracking() {
+        realtimeDeltaSteps = 0
+        baselineStepCount = 0
+        Log.d(TAG, "Real-time tracking reset")
+    }
+
+    /**
      * Called when ViewModel is cleared
      */
     override fun onCleared() {
         super.onCleared()
         stopLiveUpdates()
+        stopRealTimeStepTracking()
         Log.d(TAG, "FitnessViewModel cleared")
     }
 }

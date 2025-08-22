@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -162,7 +163,8 @@ private fun FitnessContent(
                 title = stringResource(R.string.steps),
                 value = data.steps.toString(),
                 unit = "",
-                color = Color(0xFF4CAF50)
+                color = Color(0xFF4CAF50),
+                isRealTime = true
             )
 
             FitnessCard(
@@ -195,12 +197,30 @@ private fun FitnessCard(
     title: String,
     value: String,
     unit: String,
-    color: Color
+    color: Color,
+    isRealTime: Boolean = false
 ) {
+    // Animation for real-time updates
+    val scale by if (isRealTime) {
+        val infiniteTransition = rememberInfiniteTransition(label = "step_pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.01f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(3000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "scale_animation"
+        )
+    } else {
+        remember { mutableStateOf(1f) }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(120.dp),
+            .height(120.dp)
+            .graphicsLayer(scaleX = scale, scaleY = scale),
         elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
@@ -233,11 +253,26 @@ private fun FitnessCard(
 
             // Text
             Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                    if (isRealTime) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(
+                                    Color(0xFF4CAF50),
+                                    shape = RoundedCornerShape(50)
+                                )
+                        )
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.Bottom
                 ) {
@@ -383,10 +418,10 @@ private fun ErrorContent(
 private fun LiveUpdateIndicator() {
     val infiniteTransition = rememberInfiniteTransition(label = "live_update")
     val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
+        initialValue = 0.4f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = LinearEasing),
+            animation = tween(2500, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "alpha_animation"
@@ -406,11 +441,11 @@ private fun LiveUpdateIndicator() {
                 )
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = "Live Updates • Every 30s",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-        )
+                    Text(
+                text = "Real-time Steps • 5min Sync",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+            )
     }
 }
 
