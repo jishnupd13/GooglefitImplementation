@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 
 /**
  * ViewModel for the fitness screen following MVVM pattern
@@ -27,6 +29,9 @@ class FitnessViewModel(
 
     private val _uiState = MutableStateFlow<FitnessDataState>(FitnessDataState.Loading)
     val uiState: StateFlow<FitnessDataState> = _uiState.asStateFlow()
+
+    private var liveUpdateJob: Job? = null
+    private val updateIntervalMs = 30000L // Update every 30 seconds
 
     init {
         Log.d(TAG, "FitnessViewModel initialized")
@@ -54,6 +59,7 @@ class FitnessViewModel(
             }
 
             loadFitnessData()
+            startLiveUpdates()
         }
     }
 
@@ -112,4 +118,64 @@ class FitnessViewModel(
      * Get fitness options for permission requests
      */
     fun getFitnessOptions() = (repository as? com.applab.fitness.data.repository.FitnessRepositoryImpl)?.getFitnessOptions()
+
+    /**
+     * Start live updates for fitness data
+     */
+    private fun startLiveUpdates() {
+        stopLiveUpdates() // Stop any existing updates
+        
+        liveUpdateJob = viewModelScope.launch {
+            while (true) {
+                delay(updateIntervalMs)
+                
+                // Only update if we're in success state (don't interrupt loading/error states)
+                if (_uiState.value is FitnessDataState.Success) {
+                    Log.d(TAG, "Performing live update")
+                    loadFitnessDataSilently()
+                }
+            }
+        }
+        
+        Log.d(TAG, "Live updates started (every ${updateIntervalMs / 1000} seconds)")
+    }
+
+    /**
+     * Stop live updates
+     */
+    private fun stopLiveUpdates() {
+        liveUpdateJob?.cancel()
+        liveUpdateJob = null
+        Log.d(TAG, "Live updates stopped")
+    }
+
+    /**
+     * Load fitness data without changing to loading state (for live updates)
+     */
+    private fun loadFitnessDataSilently() {
+        viewModelScope.launch {
+            when (val result = getTodayFitnessUseCase()) {
+                is Result.Success -> {
+                    Log.d(TAG, "Live update: New fitness data - Steps: ${result.data.steps}, Calories: ${result.data.caloriesBurned}")
+                    _uiState.value = FitnessDataState.Success(result.data)
+                }
+                is Result.Error -> {
+                    Log.d(TAG, "Live update failed: ${result.exception.message}")
+                    // Don't change state on silent update failure, keep showing last good data
+                }
+                is Result.Loading -> {
+                    // Ignore loading state for silent updates
+                }
+            }
+        }
+    }
+
+    /**
+     * Called when ViewModel is cleared
+     */
+    override fun onCleared() {
+        super.onCleared()
+        stopLiveUpdates()
+        Log.d(TAG, "FitnessViewModel cleared")
+    }
 }

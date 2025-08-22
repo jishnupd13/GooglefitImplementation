@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Favorite
@@ -35,6 +36,8 @@ import com.applab.fitness.presentation.viewmodel.FitnessViewModelFactory
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import kotlin.math.roundToInt
+import java.text.SimpleDateFormat
+import java.util.*
 
 /**
  * Main fitness screen composable following MVVM pattern
@@ -88,8 +91,7 @@ fun FitnessScreen() {
             }
             is FitnessDataState.Success -> {
                 FitnessContent(
-                    data = state.data,
-                    onRefresh = { viewModel.loadFitnessData() }
+                    data = state.data
                 )
             }
             is FitnessDataState.Error -> {
@@ -119,8 +121,7 @@ fun FitnessScreen() {
 
 @Composable
 private fun FitnessContent(
-    data: FitnessData,
-    onRefresh: () -> Unit
+    data: FitnessData
 ) {
     Column(
         modifier = Modifier
@@ -129,15 +130,28 @@ private fun FitnessContent(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Header
-        Text(
-            text = stringResource(R.string.today_stats),
-            style = MaterialTheme.typography.headlineLarge.copy(
-                fontWeight = FontWeight.Bold,
-                fontSize = 32.sp
-            ),
-            textAlign = TextAlign.Center,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(top = 32.dp, bottom = 48.dp)
-        )
+        ) {
+            Text(
+                text = stringResource(R.string.today_stats),
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 32.sp
+                ),
+                textAlign = TextAlign.Center
+            )
+            
+            Spacer(modifier = Modifier.height(8.dp))
+            
+            Text(
+                text = "Last updated: ${formatTimestamp(data.timestamp)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                textAlign = TextAlign.Center
+            )
+        }
 
         // Stats Cards
         Column(
@@ -170,16 +184,8 @@ private fun FitnessContent(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        // Refresh Button
-        Button(
-            onClick = onRefresh,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Text(stringResource(R.string.retry), fontSize = 18.sp)
-        }
+        // Live Update Indicator
+        LiveUpdateIndicator()
     }
 }
 
@@ -371,4 +377,47 @@ private fun ErrorContent(
             Text(stringResource(R.string.retry), fontSize = 18.sp)
         }
     }
+}
+
+@Composable
+private fun LiveUpdateIndicator() {
+    val infiniteTransition = rememberInfiniteTransition(label = "live_update")
+    val alpha by infiniteTransition.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "alpha_animation"
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .background(
+                    Color(0xFF4CAF50).copy(alpha = alpha),
+                    shape = RoundedCornerShape(50)
+                )
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "Live Updates • Every 30s",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+        )
+    }
+}
+
+/**
+ * Format timestamp to readable time format
+ */
+private fun formatTimestamp(timestamp: Long): String {
+    val formatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    return formatter.format(Date(timestamp))
 }
